@@ -2,16 +2,13 @@ package pro.programmaster.DBdemo.service;
 
 import pro.programmaster.DBdemo.config.DatabaseConfig;
 import org.flywaydb.core.Flyway;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 
+@Slf4j
+@RequiredArgsConstructor
 public class DatabaseMigrationService {
-    private static final Logger logger = LoggerFactory.getLogger(DatabaseMigrationService.class);
     private final DatabaseConfig databaseConfig;
-
-    public DatabaseMigrationService(DatabaseConfig databaseConfig) {
-        this.databaseConfig = databaseConfig;
-    }
 
     public void migrate() {
         try {
@@ -19,13 +16,37 @@ public class DatabaseMigrationService {
                     .dataSource(databaseConfig.getUrl(), databaseConfig.getUsername(), databaseConfig.getPassword())
                     .locations("classpath:db/migration")
                     .baselineOnMigrate(true)
+                    .baselineVersion("0")
+                    .cleanDisabled(false)
                     .load();
 
+            // Показываем найденные миграции
+            log.info("📋 Найдено миграций: {}", flyway.info().all().length);
+
+            // Очищаем и пересоздаем все
+            flyway.clean();
             flyway.migrate();
-            logger.info("✅ Database migrations completed successfully");
+
         } catch (Exception e) {
-            logger.error("❌ Database migration failed", e);
-            throw new RuntimeException("Migration failed", e);
+            log.error("❌ Ошибка миграции БД: {}", e.getMessage());
+            log.debug("Детали:", e);
+            throw new RuntimeException("Migration failed: " + e.getMessage(), e);
+        }
+    }
+
+    /**
+     * Очистка базы данных (для тестирования)
+     */
+    public void clean() {
+        try {
+            Flyway flyway = Flyway.configure()
+                    .dataSource(databaseConfig.getUrl(), databaseConfig.getUsername(), databaseConfig.getPassword())
+                    .load();
+
+            flyway.clean();
+            log.info("✅ База очищена");
+        } catch (Exception e) {
+            log.error("❌ Ошибка очистки базы: {}", e.getMessage());
         }
     }
 }

@@ -8,6 +8,7 @@ INSERT INTO order_status (name) VALUES
 ('отменен')
 ON CONFLICT (name) DO NOTHING;
 
+
 -- Заполнение таблицы продуктов
 INSERT INTO product (description, price, quantity, category) VALUES
 ('Смартфон iPhone 15 Pro', 99999.00, 15, 'Электроника'),
@@ -22,6 +23,8 @@ INSERT INTO product (description, price, quantity, category) VALUES
 ('Чайник электрический Philips', 3499.00, 25, 'Бытовая техника')
 ON CONFLICT (id) DO NOTHING;
 
+DELETE FROM customer;
+
 -- Заполнение таблицы клиентов
 INSERT INTO customer (first_name, last_name, phone, email) VALUES
 ('Иван', 'Иванов', '+79161234501', 'ivan.ivanov@mail.ru'),
@@ -34,7 +37,7 @@ INSERT INTO customer (first_name, last_name, phone, email) VALUES
 ('Елена', 'Федорова', '+79161234508', 'elena.fedorova@mail.ru'),
 ('Дмитрий', 'Морозов', '+79161234509', 'dmitry.morozov@mail.ru'),
 ('Наталья', 'Волкова', '+79161234510', 'natalya.volkova@mail.ru')
-ON CONFLICT (email) DO NOTHING;
+ON CONFLICT DO NOTHING;
 
 -- Заполнение таблицы заказов
 INSERT INTO orders (product_id, customer_id, date_order, quantity, status_id) VALUES

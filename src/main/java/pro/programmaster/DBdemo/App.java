@@ -1,21 +1,20 @@
 package pro.programmaster.DBdemo;
 
-import pro.programmaster.DBdemo.config.DatabaseConfig;
-import pro.programmaster.DBdemo.config.PropertiesLoader;
-import pro.programmaster.DBdemo.dao.CustomerRepository;
-import pro.programmaster.DBdemo.dao.OrderRepository;
-import pro.programmaster.DBdemo.dao.ProductRepository;
-import pro.programmaster.DBdemo.dao.JdbcTemplate;
-import pro.programmaster.DBdemo.model.Customer;
-import pro.programmaster.DBdemo.model.Order;
-import pro.programmaster.DBdemo.model.Product;
-import pro.programmaster.DBdemo.service.DatabaseMigrationService;
-import pro.programmaster.DBdemo.service.EcommerceService;
+import pro.programmaster.DBdemo.config.*;
+import pro.programmaster.DBdemo.dao.*;
+import pro.programmaster.DBdemo.model.*;
+import pro.programmaster.DBdemo.service.*;
+
 import lombok.extern.slf4j.Slf4j;
 
-
 import java.math.BigDecimal;
+import java.sql.DriverManager;
+import java.sql.Connection;
+import java.sql.Statement;
+import java.sql.SQLException;
 import java.util.List;
+import java.util.logging.Level;
+
 
 /**
  * Главный класс приложения - точка входа
@@ -23,26 +22,68 @@ import java.util.List;
  */
 @Slf4j
 public class App {
+    static {
+        // Глобальная обработка необработанных исключений
+        Thread.setDefaultUncaughtExceptionHandler((thread, throwable) -> {
+            if (throwable.getCause() instanceof java.sql.SQLException) {
+                System.err.println("❌ Ошибка БД: " + getFriendlyMessage(throwable.getCause()));
+            } else {
+                System.err.println("❌ Неизвестная ошибка: " + throwable.getMessage());
+            }
+        });
+    }
 
+    private static String getFriendlyMessage(Throwable throwable) {
+        if (throwable.getMessage().contains("Connection refused")) {
+            return "Cannot connect to database. Please ensure PostgreSQL is running.";
+        }
+        return "Database operation failed. Please check configuration.";
+    }
+
+    /**
+     * Стартовый метод приложения
+     * @param args
+     */
     public static void main(String[] args) {
         try {
             new App().run();
         } catch (Exception e) {
-            log.error("❌ Application error", e);
+            log.error("❌ Ошибка приложения", e);
         }
     }
 
     public void run() {
         try {
-            log.info("🚀 Starting ECommerce Application...");
+            // Отключаем логи Flyway
+            System.setProperty("flyway.loggers", "slf4j");
+            java.util.logging.Logger.getLogger("org.flywaydb").setLevel(Level.ALL);
+
+            log.info(" Запуск Демо-приложения работающего с базой данных ...");
 
             // Инициализация конфигурации
             PropertiesLoader propertiesLoader = new PropertiesLoader();
             DatabaseConfig databaseConfig = propertiesLoader.createDatabaseConfig();
 
+            // Проверка соединения перед запуском
+            DatabaseConnectionService connectionService = new DatabaseConnectionService(databaseConfig);
+            if (!connectionService.isDatabaseAvailable()) {
+                log.error("❌ БД не доступна! DB URL: {}", databaseConfig.getUrl());
+                return;
+            }
+
+            log.info("✅ Успешное подключение к БД");
+
             // Запуск миграций БД
             DatabaseMigrationService migrationService = new DatabaseMigrationService(databaseConfig);
+
+            // Запуск миграций БД
+            log.info("🔄 Запуск миграции БД ...");
+//            migrationService.clean();
             migrationService.migrate();
+            log.info("✅ Миграция завершена");
+
+            // Проверка существования таблиц
+            checkTablesExist(databaseConfig);
 
             // Инициализация репозиториев и сервиса
             EcommerceService ecommerceService = createEcommerceService(databaseConfig);
@@ -50,11 +91,44 @@ public class App {
             // Демонстрация работы приложения
             demonstrateApplication(ecommerceService);
 
-            log.info("✅ Application completed successfully!");
+            log.info("✅ Приложение отработало успешно!");
 
         } catch (Exception e) {
-            log.error("❌ Application execution failed", e);
-            throw new RuntimeException("Application execution failed", e);
+            log.error("❌ Возникли проблемы в работе приложения: {}", e.getMessage());
+            // throw new RuntimeException("Возникли проблемы в работе приложения", e);
+
+            // Не логируем stack trace для пользовательских ошибок
+            if (!(e.getCause() instanceof java.sql.SQLException)) {
+                log.debug("Debug info:", e);
+            }
+        }
+    }
+
+
+
+    /**
+     * Проверка существования таблиц после миграции
+     */
+    private void checkTablesExist(DatabaseConfig databaseConfig) {
+        try (Connection conn = DriverManager.getConnection(
+                databaseConfig.getUrl(),
+                databaseConfig.getUsername(),
+                databaseConfig.getPassword());
+             Statement stmt = conn.createStatement()) {
+
+            String[] tables = {"product", "customer", "orders", "order_status"};
+
+            for (String table : tables) {
+                try {
+                    stmt.executeQuery("SELECT 1 FROM " + table + " LIMIT 1");
+                    log.info("✅ Таблица '{}' существует", table);
+                } catch (SQLException e) {
+                    log.error("❌ Таблица '{}' не существует или пустая", table);
+                }
+            }
+
+        } catch (SQLException e) {
+            log.error("❌ Ошибка проверки таблиц: {}", e.getMessage());
         }
     }
 
@@ -78,17 +152,21 @@ public class App {
      * Демонстрация основных возможностей приложения
      */
     private void demonstrateApplication(EcommerceService service) {
-        log.info("\n🎯 Demonstrating application features...");
+        log.info("\n? Демонстрация возможностей приложения ...");
 
         demonstrateCreateOperations(service);  // Создание данных
         demonstrateOrderOperations(service);   // Работа с заказами
         demonstrateReadOperations(service);    // Чтение данных
         demonstrateUpdateOperations(service);  // Обновление данных
+        demonstrateDeleteTestOrders(service);  // Удаление тестовых данных
         demonstrateFinalState(service);        // Финальное состояние
     }
 
+    /**
+     * Демонстрация основных возможностей приложения. Создание товара и клиента
+     */
     private void demonstrateCreateOperations(EcommerceService service) {
-        log.info("\n📦 1. Creating new product and customer...");
+        log.info("\n? 1. Создание нового товара и клиента ...");
 
         Product product = service.createProduct(
                 "Игровая консоль Nintendo Switch",
@@ -96,78 +174,105 @@ public class App {
                 25,
                 "Электроника"
         );
-        log.info("✅ Created product: {}", product);
+        log.info("📦 Создан продукт: {}", product);
 
+        // Создаем только нового уникального клиента
+        String timestamp = String.valueOf(System.currentTimeMillis());
+        String uniquePhone = "+7912" + timestamp.substring(7);
+        String uniqueEmail = "new_customer_" + timestamp.substring(7) + "@mail.ru";
 
         Customer customer = service.createCustomer(
-                "Анна",
-                "Иванова",
-                "+79161238888",
-                "anna.ivanova@mail.ru"
+                "Новый",
+                "Клиент",
+                uniquePhone,
+                uniqueEmail
         );
-        log.info("✅ Created customer: {}", customer);
+        log.info("✅ Создан клиент: {}", customer);
     }
 
+    /**
+     * Демонстрация основных возможностей приложения. Создание заказа
+     */
     private void demonstrateOrderOperations(EcommerceService service) {
-        log.info("\n🛒 2. Creating order...");
+        log.info("\n📦 2. Создание заказа ...");
 
         Order order = service.createOrder(1, 1, 3);
-        log.info("✅ Created order: {}", order);
+        log.info("✅ Создан заказ: {}", order);
     }
 
+    /**
+     * Демонстрация основных возможностей приложения. Чтение 5 последних заказазов
+     */
     private void demonstrateReadOperations(EcommerceService service) {
-        log.info("\n📋 3. Reading last 5 orders...");
+        log.info("\n? 3. Чтение 5 последних заказов...");
 
         List<Order> orders = service.getLastOrders(5);
         printOrdersTable(orders);
     }
 
+    /**
+     * Демонстрация основных возможностей приложения. Обновление товара
+     */
     private void demonstrateUpdateOperations(EcommerceService service) {
-        log.info("\n💰 4. Updating product...");
+        log.info("\n📦 4. Обновление товара...");
 
         Product updated = service.updateProductPriceAndQuantity(
                 1,
                 new BigDecimal("84999.00"),
                 10
         );
-        log.info("✅ Updated product: {}", updated);
-    }
-
-    private void demonstrateFinalState(EcommerceService service) {
-        log.info("\n📊 Final state:");
-
-        List<Product> products = service.getAllProducts();
-        log.info("📦 Total products: {}", products.size());
-
-        List<Customer> customers = service.getAllCustomers();
-        log.info("👥 Total customers: {}", customers.size());
-
-        List<Order> orders = service.getLastOrders(3);
-        log.info("🛒 Recent orders: {}", orders.size());
+        log.info("✅ Обновление товара завершено : {}", updated);
     }
 
     /**
-     * Красивый вывод таблицы заказов
+     * Демонстрация основных возможностей приложения. Удаление заказов
+     */
+    private void demonstrateDeleteTestOrders(EcommerceService service) {
+        log.info("\n📦 5. Удаление заказов ...");
+
+        Order order = service.deleteTestRecords();
+        log.info("✅ Удаление заказов завершено ");
+    }
+
+    /**
+     * Демонстрация основных возможностей приложения. Формирование и вывод итогов
+     */
+    private void demonstrateFinalState(EcommerceService service) {
+        log.info("\n📊 Финальная стадия. Итоги:");
+
+        List<Product> products = service.getAllProducts();
+        log.info("📊 Всего товаров: {}", products.size());
+
+        List<Customer> customers = service.getAllCustomers();
+        log.info("📊 Всего покупателей: {}", customers.size());
+
+        List<Order> orders = service.getLastOrders(3);
+        log.info("📊 Последние заказы: {}", orders.size());
+    }
+
+    /**
+     * Красивый вывод таблицы заказов в консоли
      */
     private void printOrdersTable(List<Order> orders) {
         if (orders.isEmpty()) {
-            log.info("No orders found");
+            log.info("Заказы не найдены");
             return;
         }
 
         // Вывод заголовка таблицы
         log.info("┌─────┬──────────────────┬────────────────────────────┬────────┬─────────────────────┬───────────────┬────────────┐");
-        log.info("│ ID  │ Customer         │ Product                    │ Qty    │ Date                │ Status        │ Amount     │");
+        log.info("│ ID  │ Клиент           │ Товар                      │ Кол-во │ Дата заказа         │ Статус        │ Сумма      │");
         log.info("├─────┼──────────────────┼────────────────────────────┼────────┼─────────────────────┼───────────────┼────────────┤");
 
         // Вывод данных с форматированием
         for (Order order : orders) {
+            String formattedDate = formatDateTime(order.getDateOrder());
             String formattedLine = String.format("│ %-3d │ %-16s │ %-26s │ %-6d │ %-19s │ %-13s │ %10.2f │",
                     order.getId(),
                     truncate(order.getCustomerName(), 16),
                     truncate(order.getProductName(), 26),
                     order.getQuantity(),
-                    order.getDateOrder().toString().replace("T", " "),
+                    formattedDate,
                     truncate(order.getStatusName(), 13),
                     order.getTotalAmount());
 
@@ -177,6 +282,25 @@ public class App {
         log.info("└─────┴──────────────────┴────────────────────────────┴────────┴─────────────────────┴───────────────┴────────────┘");
     }
 
+    /**
+     * Форматирование даты
+     * @param dateTime Дата и время
+     * @return String
+     */
+    private String formatDateTime(java.time.LocalDateTime dateTime) {
+        if (dateTime == null) {
+            return "N/A";
+        }
+        // Форматируем до минут: ГГГГ-ММ-ДД ЧЧ:мм
+        return dateTime.format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"));
+    }
+
+    /**
+     * Обрезка длины строки. Вспомогательный метод вывода в таблицы в консоли
+     * @param text Обрезаемый текст
+     * @param maxLength Максимальная длина текста
+     * @return Начальная часть текста, не превышающая <code>maxLength</code> символов
+     */
     private String truncate(String text, int maxLength) {
         if (text == null) return "";
         return text.length() > maxLength ? text.substring(0, maxLength - 3) + "..." : text;

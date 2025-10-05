@@ -21,7 +21,7 @@ public class CustomerRepository {
      * Создание нового покупателя
      */
     public Customer create(Customer customer) {
-        String sql = "INSERT INTO customer (first_name, last_name, phone, email) VALUES (?, ?, ?, ?)";
+        String sql = "INSERT INTO customer (first_name, last_name, phone, email) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING";
 
         Integer generatedId = jdbcTemplate.executeInsert(sql,
                 customer.getFirstName(),

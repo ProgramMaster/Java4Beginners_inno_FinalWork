@@ -1,3 +1,4 @@
+
 -- Создание таблицы статусов заказов
 CREATE TABLE IF NOT EXISTS order_status (
     id SERIAL PRIMARY KEY,
@@ -39,3 +40,6 @@ CREATE INDEX IF NOT EXISTS idx_orders_date_order ON orders(date_order);
 CREATE INDEX IF NOT EXISTS idx_orders_status_id ON orders(status_id);
 CREATE INDEX IF NOT EXISTS idx_product_category ON product(category);
 CREATE INDEX IF NOT EXISTS idx_customer_email ON customer(email);
+
+
+

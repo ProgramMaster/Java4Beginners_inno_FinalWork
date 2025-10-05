@@ -60,7 +60,7 @@ public class OrderRepository {
      * Удаление тестовых заказов
      */
     public void deleteTestOrders() {
-        String sql = "DELETE FROM orders WHERE id IN (SELECT o.id FROM orders o JOIN product p ON o.product_id = p.id WHERE p.description LIKE '%TEST%')";
+        String sql = "DELETE FROM orders WHERE id IN (SELECT id FROM orders LIMIT 3)";
         jdbcTemplate.executeUpdate(sql);
     }
 

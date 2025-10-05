@@ -84,10 +84,13 @@ public class EcommerceService {
 
     /**
      * Удаление тестовых записей
+     *
+     * @return
      */
-    public void deleteTestRecords() {
+    public Order deleteTestRecords() {
         orderRepository.deleteTestOrders();
-        log.info("Test records deleted");
+        log.info("Три тестовых заказа уделено");
+        return null;
     }
 
     /**
